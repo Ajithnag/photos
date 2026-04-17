@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Laugh or Scream Photo Vault</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f1220;
+      --card: #1a1f35;
+      --accent: #7f9cff;
+      --text: #f0f3ff;
+      --muted: #a9b4dc;
+      --good: #3ddc97;
+      --warn: #ffc857;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      background: radial-gradient(circle at top, #1e2750, var(--bg));
+      color: var(--text);
+      min-height: 100vh;
+      padding: 20px;
+    }
+    .container { max-width: 980px; margin: 0 auto; }
+    h1, h2 { margin: 0 0 12px; }
+    .card {
+      background: color-mix(in srgb, var(--card) 90%, black 10%);
+      border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+    }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; }
+    input, button {
+      border-radius: 10px;
+      border: 1px solid #5a679c;
+      padding: 10px 12px;
+      font-size: 15px;
+    }
+    input { background: #121833; color: var(--text); min-width: 220px; }
+    button {
+      background: var(--accent);
+      border: none;
+      color: #0a1030;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:hover { filter: brightness(1.08); }
+    .muted { color: var(--muted); margin-top: 6px; }
+    .hidden { display: none; }
+    #meterWrap {
+      width: 100%;
+      background: #11162d;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid #3f4c7a;
+      height: 18px;
+      margin-top: 10px;
+    }
+    #meter {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, var(--good), var(--warn), #ff5d73);
+      transition: width 80ms linear;
+    }
+    .stats { margin-top: 8px; color: var(--muted); }
+    #cameraWrap {
+      margin-top: 12px;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid #3e4f84;
+      background: #0b1026;
+      max-width: 360px;
+    }
+    #cameraPreview {
+      width: 100%;
+      height: auto;
+      display: block;
+      transform: scaleX(-1);
+    }
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .pic {
+      background: #121833;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid #3e4f84;
+      position: relative;
+      min-height: 140px;
+    }
+    .pic img, .pic video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .lock {
+      position: absolute;
+      inset: 0;
+      background: rgba(8, 12, 30, 0.85);
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+      color: #d8defa;
+      font-weight: 700;
+      text-align: center;
+      padding: 10px;
+      white-space: pre-line;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Laugh or Scream Photo Vault</h1>
+
+    <section id="authCard" class="card">
+      <h2>Sign Up / Log In</h2>
+      <div class="row">
+        <input id="username" type="text" placeholder="Username" />
+        <input id="password" type="password" placeholder="Password" />
+      </div>
+      <div class="row" style="margin-top: 10px;">
+        <button id="signupBtn">Sign Up</button>
+        <button id="loginBtn">Log In</button>
+      </div>
+      <p class="muted">Accounts are stored in browser localStorage (demo only).</p>
+      <p id="authMsg" class="muted"></p>
+    </section>
+
+    <section id="challengeCard" class="card hidden">
+      <h2>Voice Challenge</h2>
+      <p id="welcomeText"></p>
+      <p id="taskText"></p>
+      <div class="row">
+        <button id="startChallenge">Start 5s Challenge</button>
+        <button id="logoutBtn">Log Out</button>
+      </div>
+      <p class="muted">Allow microphone permission. Louder voice unlocks more pictures.</p>
+      <div id="meterWrap"><div id="meter"></div></div>
+      <p class="stats" id="voiceStats">Current loudness: 0 | Max loudness: 0</p>
+      <div id="cameraWrap" class="hidden">
+        <video id="cameraPreview" autoplay playsinline muted></video>
+      </div>
+      <p id="challengeMsg" class="muted"></p>
+    </section>
+
+    <section id="galleryCard" class="card hidden">
+      <h2>Your Pictures</h2>
+      <p class="muted" id="unlockInfo"></p>
+      <div class="row">
+        <input id="mediaUpload" type="file" accept="image/*,video/*" multiple />
+        <button id="uploadBtn">Upload Media</button>
+      </div>
+      <p class="muted">Upload images/videos up to 10MB each. Max 30 uploads per account.</p>
+      <p id="uploadMsg" class="muted"></p>
+      <div id="gallery" class="gallery"></div>
+    </section>
+  </div>
+
+  <script>
+    const usersKey = "voiceVaultUsers";
+    const sessionKey = "voiceVaultSessionUser";
+    const mediaDbName = "voiceVaultMediaDB";
+    const mediaStoreName = "userMedia";
+
+    const authCard = document.getElementById("authCard");
+    const challengeCard = document.getElementById("challengeCard");
+    const galleryCard = document.getElementById("galleryCard");
+    const usernameInput = document.getElementById("username");
+    const passwordInput = document.getElementById("password");
+    const authMsg = document.getElementById("authMsg");
+    const challengeMsg = document.getElementById("challengeMsg");
+    const welcomeText = document.getElementById("welcomeText");
+    const taskText = document.getElementById("taskText");
+    const meter = document.getElementById("meter");
+    const voiceStats = document.getElementById("voiceStats");
+    const cameraWrap = document.getElementById("cameraWrap");
+    const cameraPreview = document.getElementById("cameraPreview");
+    const unlockInfo = document.getElementById("unlockInfo");
+    const mediaUpload = document.getElementById("mediaUpload");
+    const uploadMsg = document.getElementById("uploadMsg");
+    const gallery = document.getElementById("gallery");
+
+    let challengeTask = "scream";
+    let running = false;
+
+    function loadUsers() {
+      try { return JSON.parse(localStorage.getItem(usersKey)) || {}; }
+      catch { return {}; }
+    }
+
+    function saveUsers(users) {
+      localStorage.setItem(usersKey, JSON.stringify(users));
+    }
+
+    function setMessage(el, text, isError = false) {
+      el.textContent = text;
+      el.style.color = isError ? "#ff9eae" : "var(--muted)";
+    }
+
+    function evaluatePasswordStrength(password, username = "") {
+      const lowered = password.toLowerCase();
+      const commonPasswords = [
+        "password",
+        "1234567890",
+        "qwertyuiop",
+        "iloveyou",
+        "admin12345"
+      ];
+
+      if (password.length < 10) {
+        return {
+          isValid: false,
+          message: "Create a password with more than 9 letters/characters."
+        };
+      }
+
+      if (commonPasswords.some(common => lowered.includes(common))) {
+        return {
+          isValid: false,
+          message: "This password is too easy. Avoid common words or number patterns."
+        };
+      }
+
+      if (username && lowered.includes(username.toLowerCase())) {
+        return {
+          isValid: false,
+          message: "This password is too easy. Do not include your username."
+        };
+      }
+
+      const hasLower = /[a-z]/.test(password);
+      const hasUpper = /[A-Z]/.test(password);
+      const hasDigit = /\d/.test(password);
+      const hasSpecial = /[^A-Za-z0-9]/.test(password);
+      const categoryCount = [hasLower, hasUpper, hasDigit, hasSpecial].filter(Boolean).length;
+
+      if (categoryCount < 3) {
+        return {
+          isValid: false,
+          message: "This password is easy. Use a mix of uppercase, lowercase, numbers, and symbols."
+        };
+      }
+
+      return { isValid: true, message: "" };
+    }
+
+    function getCurrentUser() { return localStorage.getItem(sessionKey); }
+    function setCurrentUser(name) { localStorage.setItem(sessionKey, name); }
+    function clearCurrentUser() { localStorage.removeItem(sessionKey); }
+
+    function chooseTask() {
+      challengeTask = Math.random() > 0.5 ? "laugh" : "scream";
+      taskText.textContent = `After login, your task is to ${challengeTask} loud for 5 seconds.`;
+    }
+
+    function openMediaDb() {
+      return new Promise((resolve, reject) => {
+        const request = indexedDB.open(mediaDbName, 1);
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains(mediaStoreName)) {
+            db.createObjectStore(mediaStoreName);
+          }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error("Failed to open media database."));
+      });
+    }
+
+    async function getUserMediaItems(username) {
+      if (!username) return [];
+      const db = await openMediaDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(mediaStoreName, "readonly");
+        const store = tx.objectStore(mediaStoreName);
+        const request = store.get(username);
+        request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
+        request.onerror = () => reject(request.error || new Error("Failed to read uploaded media."));
+      });
+    }
+
+    async function setUserMediaItems(username, mediaItems) {
+      const db = await openMediaDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(mediaStoreName, "readwrite");
+        const store = tx.objectStore(mediaStoreName);
+        store.put(mediaItems, username);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error("Failed to save uploaded media."));
+      });
+    }
+
+    async function migrateLegacyMediaIfNeeded(username, users) {
+      if (!username || !users[username] || !Array.isArray(users[username].uploadedMedia)) return;
+      const legacyMedia = users[username].uploadedMedia;
+      const existingMedia = await getUserMediaItems(username);
+      if (!existingMedia.length && legacyMedia.length) {
+        await setUserMediaItems(username, legacyMedia);
+      }
+      delete users[username].uploadedMedia;
+      saveUsers(users);
+    }
+
+    function unlockCountFromLoudness(maxLoudness, totalItems, task) {
+      if (totalItems <= 0) return 0;
+      const normalized = Math.max(0, Math.min(100, maxLoudness));
+
+      // Strict scream mode: only very loud scream unlocks all, else none.
+      if (task === "scream") {
+        const screamAllUnlockThreshold = 90;
+        return normalized >= screamAllUnlockThreshold ? totalItems : 0;
+      }
+
+      // Laugh mode remains progressive: more laugh/loudness unlocks more items.
+      return Math.round((normalized / 100) * totalItems);
+    }
+
+    async function renderGallery() {
+      const user = getCurrentUser();
+      const users = loadUsers();
+      if (!user || !users[user]) return;
+
+      const mediaItems = await getUserMediaItems(user);
+      const unlocked = Math.max(0, users[user].unlocked || 0);
+      if (!mediaItems.length) {
+        unlockInfo.textContent = "No uploads yet. Upload your images/videos to start your private vault.";
+        gallery.innerHTML = "";
+        return;
+      }
+      unlockInfo.textContent = `You can currently view ${Math.min(unlocked, mediaItems.length)} out of ${mediaItems.length} uploaded items.`;
+      gallery.innerHTML = "";
+
+      mediaItems.forEach((item, index) => {
+        const tile = document.createElement("div");
+        tile.className = "pic";
+
+        if (item.type === "video") {
+          const video = document.createElement("video");
+          video.src = item.src;
+          video.controls = true;
+          video.preload = "metadata";
+          tile.appendChild(video);
+        } else {
+          const img = document.createElement("img");
+          img.src = item.src;
+          img.alt = item.label || `Photo ${index + 1}`;
+          tile.appendChild(img);
+        }
+
+        if (index >= unlocked) {
+          const lock = document.createElement("div");
+          lock.className = "lock";
+          lock.textContent = "Locked\nBe louder to unlock";
+          tile.appendChild(lock);
+        }
+
+        gallery.appendChild(tile);
+      });
+    }
+
+    async function showApp() {
+      const user = getCurrentUser();
+      const users = loadUsers();
+
+      if (!user || !users[user]) {
+        authCard.classList.remove("hidden");
+        challengeCard.classList.add("hidden");
+        galleryCard.classList.add("hidden");
+        return;
+      }
+
+      authCard.classList.add("hidden");
+      challengeCard.classList.remove("hidden");
+      galleryCard.classList.remove("hidden");
+      welcomeText.textContent = `Welcome, ${user}!`;
+      chooseTask();
+      await migrateLegacyMediaIfNeeded(user, users);
+      await renderGallery();
+    }
+
+    async function runVoiceChallenge() {
+      if (running) return;
+      running = true;
+      meter.style.width = "0%";
+      setMessage(challengeMsg, `Camera + mic enabled. ${challengeTask} as loud as you can for 5 seconds!`);
+
+      let stream;
+      let audioContext;
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: { facingMode: "user" }
+        });
+        cameraPreview.srcObject = stream;
+        cameraWrap.classList.remove("hidden");
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+
+        const source = audioContext.createMediaStreamSource(stream);
+        const analyser = audioContext.createAnalyser();
+        analyser.fftSize = 1024;
+        source.connect(analyser);
+
+        const data = new Uint8Array(analyser.fftSize);
+        let max = 0;
+
+        const started = performance.now();
+
+        await new Promise((resolve) => {
+          function step() {
+            analyser.getByteTimeDomainData(data);
+            let sum = 0;
+            for (let i = 0; i < data.length; i++) {
+              const centered = (data[i] - 128) / 128;
+              sum += centered * centered;
+            }
+            const rms = Math.sqrt(sum / data.length);
+            const current = Math.min(100, Math.round(rms * 240));
+            max = Math.max(max, current);
+
+            meter.style.width = current + "%";
+            voiceStats.textContent = `Current loudness: ${current} | Max loudness: ${max}`;
+
+            if (performance.now() - started < 5000) requestAnimationFrame(step);
+            else resolve();
+          }
+          step();
+        });
+
+        const user = getCurrentUser();
+        const users = loadUsers();
+        if (user && users[user]) {
+          const mediaItems = await getUserMediaItems(user);
+          const unlocked = unlockCountFromLoudness(max, mediaItems.length, challengeTask);
+          users[user].unlocked = unlocked;
+          users[user].lastMaxLoudness = max;
+          saveUsers(users);
+          setMessage(
+            challengeMsg,
+            challengeTask === "scream" && unlocked === 0
+              ? `Challenge complete. Max loudness: ${max}. Scream louder to unlock all items (90+ needed).`
+              : `Challenge complete. We saw you on camera doing "${challengeTask}". Max loudness: ${max}. You unlocked ${users[user].unlocked} item(s).`
+          );
+          await renderGallery();
+        }
+      } catch (err) {
+        setMessage(
+          challengeMsg,
+          `Camera/mic access failed (${err.message}). Allow both permissions and try again.`,
+          true
+        );
+      } finally {
+        if (stream) stream.getTracks().forEach(track => track.stop());
+        cameraPreview.srcObject = null;
+        cameraWrap.classList.add("hidden");
+        if (audioContext) await audioContext.close();
+        running = false;
+      }
+    }
+
+    document.getElementById("signupBtn").addEventListener("click", () => {
+      const username = usernameInput.value.trim();
+      const password = passwordInput.value;
+
+      if (!username || !password) {
+        setMessage(authMsg, "Enter username and password.", true);
+        return;
+      }
+
+      const users = loadUsers();
+      if (users[username]) {
+        setMessage(authMsg, "Username already exists. Please log in.", true);
+        return;
+      }
+
+      const passwordCheck = evaluatePasswordStrength(password, username);
+      if (!passwordCheck.isValid) {
+        setMessage(authMsg, passwordCheck.message, true);
+        return;
+      }
+
+      users[username] = { password, unlocked: 0, lastMaxLoudness: 0 };
+      saveUsers(users);
+      setMessage(authMsg, "Sign up successful. You can now log in.");
+      passwordInput.value = "";
+    });
+
+    document.getElementById("loginBtn").addEventListener("click", () => {
+      const username = usernameInput.value.trim();
+      const password = passwordInput.value;
+      const users = loadUsers();
+
+      if (!users[username] || users[username].password !== password) {
+        setMessage(authMsg, "Invalid credentials.", true);
+        return;
+      }
+
+      setCurrentUser(username);
+      setMessage(authMsg, "Login successful.");
+      usernameInput.value = "";
+      passwordInput.value = "";
+      showApp();
+    });
+
+    document.getElementById("logoutBtn").addEventListener("click", () => {
+      clearCurrentUser();
+      setMessage(challengeMsg, "");
+      setMessage(uploadMsg, "");
+      showApp();
+    });
+
+    function readFileAsDataURL(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Could not read selected file."));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    document.getElementById("uploadBtn").addEventListener("click", async () => {
+      const user = getCurrentUser();
+      const users = loadUsers();
+      const files = Array.from(mediaUpload.files || []);
+      const maxUploadCount = 30;
+      const maxFileSizeBytes = 10 * 1024 * 1024;
+
+      if (!user || !users[user]) {
+        setMessage(uploadMsg, "Please log in first.", true);
+        return;
+      }
+
+      if (!files.length) {
+        setMessage(uploadMsg, "Select at least one image or video file to upload.", true);
+        return;
+      }
+
+      await migrateLegacyMediaIfNeeded(user, users);
+      const existingMedia = await getUserMediaItems(user);
+      const existingCount = existingMedia.length;
+      if (existingCount >= maxUploadCount) {
+        setMessage(uploadMsg, "Upload limit reached. You can only keep 30 uploaded files.", true);
+        return;
+      }
+
+      const remainingSlots = maxUploadCount - existingCount;
+      const selectedFiles = files.slice(0, remainingSlots);
+      const skippedCount = files.length - selectedFiles.length;
+
+      for (const file of selectedFiles) {
+        const isAllowedType = file.type.startsWith("image/") || file.type.startsWith("video/");
+        if (!isAllowedType) {
+          setMessage(uploadMsg, `Unsupported file type: ${file.name}. Only images/videos are allowed.`, true);
+          return;
+        }
+        if (file.size > maxFileSizeBytes) {
+          setMessage(uploadMsg, `File too large: ${file.name}. Each file must be 10MB or less.`, true);
+          return;
+        }
+      }
+
+      try {
+        const updatedMedia = [...existingMedia];
+        for (const file of selectedFiles) {
+          const dataUrl = await readFileAsDataURL(file);
+          updatedMedia.push({
+            type: file.type.startsWith("video/") ? "video" : "image",
+            src: dataUrl,
+            label: file.name
+          });
+        }
+        await setUserMediaItems(user, updatedMedia);
+        users[user].unlocked = 0;
+
+        saveUsers(users);
+        mediaUpload.value = "";
+        setMessage(
+          uploadMsg,
+          `Upload complete. Added ${selectedFiles.length} file(s). ${skippedCount ? `${skippedCount} skipped due to 30-file limit.` : ""}`
+        );
+        await renderGallery();
+      } catch (err) {
+        setMessage(uploadMsg, `Upload failed (${err.message}). Try fewer/smaller files and try again.`, true);
+      }
+    });
+
+    document.getElementById("startChallenge").addEventListener("click", runVoiceChallenge);
+    showApp();
+  </script>
+</body>
+</html>
